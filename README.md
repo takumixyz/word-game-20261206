@@ -20,10 +20,13 @@ grid — the **seed word** — and finding it makes the whole garden bloom.
 - **The seed word.** Each grid hides one 5–6 letter garden word (BLOOM,
   GARDEN, FLOWER, MEADOW…). Find it for +50 and a full bloom. A Hint reveals
   its next letter for −10 points, twice a game.
-- **Golden and thorn tiles.** A golden tile doubles the word traced through
-  it. A thorn tile ends your trace — submit first, or trace around it.
-- **90 seconds.** Fast rounds, clear feedback: too short, already bloomed,
-  not in the dictionary, or a new flower — you always know why.
+- **Golden and thorn tiles.** A golden tile (never a seed-word cell) doubles
+  the word traced through it. Touching a thorn tile mid-word loses the
+  traced word (−5 points) — trace around it.
+- **90 seconds.** The clock only starts when you press Start. Fast rounds,
+  clear feedback: too short, already bloomed, not in the dictionary, or a
+  new flower — you always know why. The end screen shows every word you
+  found with its points, your rank, and your best score.
 
 ## Controls
 
