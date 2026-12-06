@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word Bloom — a word game people want to play</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+  <header>
+    <h1>🌸 Word Bloom</h1>
+    <p class="tagline">Trace touching letters to spell words. Every word you find plants a flower.</p>
+  </header>
+
+  <section class="hud" aria-label="score and time">
+    <div class="stat"><span class="label">Score</span><strong id="score">0</strong></div>
+    <div class="stat timer-stat"><span class="label">Time</span><strong id="timer">1:30</strong>
+      <div class="timer-bar"><div id="timer-fill"></div></div>
+    </div>
+    <button id="new-game" type="button">↻ New game</button>
+  </section>
+
+  <p id="seed-hint" class="seed-hint">Seed word: _ _ _ _ _</p>
+
+  <section class="board-wrap">
+    <div id="grid" class="grid" role="grid" aria-label="letter grid"></div>
+    <div class="word-panel">
+      <div id="current-word" class="current-word empty">—</div>
+      <div class="actions">
+        <button id="submit" type="button" class="primary">Submit word ⏎</button>
+        <button id="clear" type="button">Clear ⎋</button>
+        <button id="hint" type="button">Hint (H) −10</button>
+      </div>
+      <p id="feedback" class="feedback" aria-live="polite">Trace touching letters to spell a word, then Submit.</p>
+      <p class="legend">✦ <span class="gold-dot">gold</span> tile doubles the word &nbsp;·&nbsp; 🌵 thorn tile ends your word</p>
+    </div>
+  </section>
+
+  <section class="results">
+    <div>
+      <h2>Words found</h2>
+      <ul id="found-list" class="found-list"></ul>
+    </div>
+    <div>
+      <h2>Your garden</h2>
+      <div id="garden" class="garden" aria-label="flowers planted by your words"></div>
+      <p class="garden-note">3 letters = a sprout · 4–5 = a flower · 6+ = a tree-sized bloom. Find the hidden seed word and the whole garden blooms (+50).</p>
+    </div>
+  </section>
+
+  <details class="rules">
+    <summary>How to play</summary>
+    <ol>
+      <li>Click (or tap) letters that touch — including diagonally — to trace a word. Click the last letter again to undo it.</li>
+      <li>Press <strong>Submit</strong> (or Enter) for any word of 3+ letters in the dictionary. Shorter, repeated, or unknown words don't count.</li>
+      <li>Points: 3 letters 10 · 4 letters 20 · 5 letters 35 · 6 letters 55 · 7 letters 80 · 8+ letters 110. A word traced through a <strong>golden tile</strong> scores double.</li>
+      <li>One word is hidden in every grid — the <strong>seed word</strong> (5–6 letters, garden-themed). Find it for +50 and a full bloom. <strong>Hint</strong> reveals its next letter for −10 points, twice per game.</li>
+      <li>Don't touch a <strong>thorn tile</strong> mid-word: it ends your trace. You have 90 seconds.</li>
+    </ol>
+  </details>
+
+  <footer><p>Word Bloom · a self-contained word game — open this file in any browser, no setup, no network.</p></footer>
+
+  <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="overlay-card">
+      <h2 id="overlay-title">⏰ Time's up!</h2>
+      <p id="overlay-text"></p>
+      <p class="final-score" id="final-score">0 points</p>
+      <button id="play-again" type="button" class="primary">Play again</button>
+    </div>
+  </div>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>
