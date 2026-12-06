@@ -33,7 +33,7 @@
         <button id="hint" type="button">Hint (H) −10</button>
       </div>
       <p id="feedback" class="feedback" aria-live="polite">Trace touching letters to spell a word, then Submit.</p>
-      <p class="legend">✦ <span class="gold-dot">gold</span> tile doubles the word &nbsp;·&nbsp; 🌵 thorn tile ends your word</p>
+      <p class="legend">✦ <span class="gold-dot">gold</span> tile doubles the word &nbsp;·&nbsp; 🌵 thorn tile: touch it mid-word and your traced word is lost (−5)</p>
     </div>
   </section>
 
@@ -49,24 +49,43 @@
     </div>
   </section>
 
-  <details class="rules">
-    <summary>How to play</summary>
+  <section class="rules" aria-label="how to play">
+    <h2>How to play</h2>
     <ol>
       <li>Click (or tap) letters that touch — including diagonally — to trace a word. Click the last letter again to undo it.</li>
       <li>Press <strong>Submit</strong> (or Enter) for any word of 3+ letters in the dictionary. Shorter, repeated, or unknown words don't count.</li>
       <li>Points: 3 letters 10 · 4 letters 20 · 5 letters 35 · 6 letters 55 · 7 letters 80 · 8+ letters 110. A word traced through a <strong>golden tile</strong> scores double.</li>
       <li>One word is hidden in every grid — the <strong>seed word</strong> (5–6 letters, garden-themed). Find it for +50 and a full bloom. <strong>Hint</strong> reveals its next letter for −10 points, twice per game.</li>
-      <li>Don't touch a <strong>thorn tile</strong> mid-word: it ends your trace. You have 90 seconds.</li>
+      <li>Touching a <strong>thorn tile</strong> mid-word loses the word you are tracing (−5 points). Trace around it. You have 90 seconds.</li>
     </ol>
-  </details>
+  </section>
 
   <footer><p>Word Bloom · a self-contained word game — open this file in any browser, no setup, no network.</p></footer>
+
+  <div id="start-overlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="overlay-card start-card">
+      <h2>🌸 Word Bloom</h2>
+      <p class="start-tag">Trace touching letters to spell words. Every word you find plants a flower.</p>
+      <ol class="start-rules">
+        <li>Click letters that touch — including diagonally — to trace a word of 3+ letters, then <strong>Submit</strong>.</li>
+        <li>Points: 3 letters 10 · 4 letters 20 · 5 letters 35 · 6 letters 55 · 7 letters 80 · 8+ letters 110. A <strong>golden tile ✦</strong> doubles the word.</li>
+        <li>Find the hidden <strong>seed word</strong> (5–6 letters) for +50 and a full bloom. <strong>Hint</strong> reveals its next letter (−10, twice a game).</li>
+        <li>Touching a <strong>thorn tile 🌵</strong> mid-word loses your traced word (−5). Trace around it.</li>
+        <li>You have <strong>90 seconds</strong>. Find as many words as you can!</li>
+      </ol>
+      <button id="start-button" type="button" class="primary big">▶ Start playing</button>
+      <p class="start-note">Keyboard: Enter = submit · Esc = clear · H = hint</p>
+    </div>
+  </div>
 
   <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
     <div class="overlay-card">
       <h2 id="overlay-title">⏰ Time's up!</h2>
       <p id="overlay-text"></p>
       <p class="final-score" id="final-score">0 points</p>
+      <p class="rank" id="rank"></p>
+      <ul id="breakdown" class="breakdown" aria-label="words found and their points"></ul>
+      <p class="best" id="best"></p>
       <button id="play-again" type="button" class="primary">Play again</button>
     </div>
   </div>
