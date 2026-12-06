@@ -50,7 +50,20 @@ button.primary:hover { background: #388e3c; }
 .garden { background: #fff; border: 1px solid #c8e6c9; border-radius: 12px; min-height: 120px; padding: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
 .garden-note { color: #78909c; font-size: 0.9rem; }
 .rules { margin-top: 20px; background: #fff; border: 1px solid #c8e6c9; border-radius: 12px; padding: 12px 16px; }
-.rules summary { cursor: pointer; font-weight: 700; }
+.rules h2 { margin: 0 0 6px; font-size: 1.1rem; }
+.rules ol { margin: 0; padding-left: 22px; }
+.rules li { margin: 4px 0; }
+.start-card { max-width: 520px; text-align: left; }
+.start-card h2 { text-align: center; font-size: 1.9rem; }
+.start-tag { text-align: center; color: #558b2f; font-size: 1.05rem; margin-top: 0; }
+.start-rules { padding-left: 22px; text-align: left; }
+.start-rules li { margin: 7px 0; }
+.start-card .big { display: block; margin: 16px auto 4px; font-size: 1.2rem; padding: 12px 26px; }
+.start-note { text-align: center; color: #78909c; font-size: 0.9rem; margin-bottom: 0; }
+.breakdown { list-style: none; text-align: left; max-height: 180px; overflow: auto; padding: 0; margin: 12px 0; background: #f9fbe7; border: 1px solid #dcedc8; border-radius: 10px; }
+.breakdown li { padding: 5px 12px; border-bottom: 1px solid #e8f5e9; font-weight: 600; }
+.rank { font-weight: 800; color: #2e7d32; font-size: 1.2rem; margin: 4px 0; }
+.best { color: #78909c; font-weight: 600; margin: 4px 0 14px; }
 footer { margin-top: 18px; color: #78909c; font-size: 0.9rem; text-align: center; }
 .overlay { position: fixed; inset: 0; background: rgba(38, 50, 56, 0.55); display: flex; align-items: center; justify-content: center; z-index: 10; }
 .overlay.hidden { display: none; }
