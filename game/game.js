@@ -1,192 +1,117 @@
-// Word Bloom — game logic.
+// Word Bloom — game orchestration.
 // Boggle-style word hunt with a twist: every word you find plants a
 // flower in the garden below, and each grid hides one "seed word".
 // Find the seed word and the whole garden blooms (+50).
-// Golden tiles double a word's points; thorn tiles end the word
-// you are tracing. 90 seconds, no setup, no network.
+// Golden tiles double a word's points; touching a thorn tile mid-word
+// loses the traced word (−5). 90 seconds, no setup, no network.
+//
+// This file only orchestrates: grid generation lives in grid.js,
+// scoring in scoring.js, sound in audio.js, the clock in timer.js,
+// DOM updates in render.js, demo states in demo.js.
 import { WORDS, SEED_WORDS, BONUS_WORDS } from "./words.js";
+import { SIZE, neighbors, buildGrid } from "./grid.js";
+import { scoreWord, rankFor } from "./scoring.js";
+import { beep, tickBeep, bloomChime, thud } from "./audio.js";
+import { RoundTimer, formatTime } from "./timer.js";
+import { renderGrid, renderPath, plantFlower, say } from "./render.js";
+import { buildDemoState } from "./demo.js";
 
 // Every seed / bonus word must be a legal word, whatever the list says.
 SEED_WORDS.forEach((w) => WORDS.add(w));
 BONUS_WORDS.forEach((w) => WORDS.add(w));
 
-const SIZE = 4;
 const GAME_SECONDS = 90;
-const LETTER_BAG = "EEEEEEEEAAAAAAIIIIOOOONNRRTTLLSSUUUDDGGGBBCCMPPFFHHVVWWYYKJXQZ";
-const FLOWERS = ["🌸", "🌼", "🌻", "🌺", "🌷", "🌹", "🪻"];
-const FLOWER_COLORS = ["#f472b6", "#facc15", "#fb923c", "#c084fc", "#34d399", "#f87171"];
 
 const $ = (id) => document.getElementById(id);
 const gridEl = $("grid"), wordEl = $("current-word"), scoreEl = $("score"),
   timerEl = $("timer"), timerFill = $("timer-fill"), foundEl = $("found-list"),
   gardenEl = $("garden"), feedbackEl = $("feedback"), seedHintEl = $("seed-hint"),
   overlayEl = $("overlay"), overlayTitle = $("overlay-title"),
-  overlayText = $("overlay-text"), finalScoreEl = $("final-score");
+  overlayText = $("overlay-text"), finalScoreEl = $("final-score"),
+  breakdownEl = $("breakdown"), rankEl = $("rank"), bestEl = $("best"),
+  startOverlayEl = $("start-overlay");
 
-let grid = [];            // 16 letters
+let grid = [];
 let seedWord = "";
-let seedCells = [];       // cell indices of the seed word
+let seedCells = [];
 let goldenCell = -1, thornCell = -1;
-let path = [];            // cell indices being traced
+let path = [];
 let found = new Set();
+let foundList = [];           // {word, pts, isSeed, usedGolden}, in order
 let score = 0, bestWord = "";
-let timeLeft = GAME_SECONDS, timerId = null, playing = false;
+let playing = false;
 let hintsUsed = 0, seedRevealed = 0;
-let audioCtx = null;
 
-function beep(freq, dur = 0.09) {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.type = "sine"; o.frequency.value = freq;
-    g.gain.setValueAtTime(0.08, audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-    o.connect(g).connect(audioCtx.destination);
-    o.start(); o.stop(audioCtx.currentTime + dur);
-  } catch { /* sound is a garnish, never a blocker */ }
+const timer = new RoundTimer(GAME_SECONDS, (left) => {
+  timerEl.textContent = formatTime(left);
+  timerFill.style.width = `${(left / GAME_SECONDS) * 100}%`;
+  timerFill.classList.toggle("low", left <= 10);
+}, () => endGame());
+
+function drawGrid() {
+  const built = buildGrid();
+  grid = built.grid; seedWord = built.seedWord; seedCells = built.seedCells;
+  goldenCell = built.goldenCell; thornCell = built.thornCell;
+  renderGrid(gridEl, grid, goldenCell, thornCell, onTile);
 }
 
-const neighbors = (i) => {
-  const r = Math.floor(i / SIZE), c = i % SIZE, out = [];
-  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-    if (!dr && !dc) continue;
-    const nr = r + dr, nc = c + dc;
-    if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE) out.push(nr * SIZE + nc);
-  }
-  return out;
-};
-
-function randomWalk(length) {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const start = Math.floor(Math.random() * 16);
-    const walk = [start];
-    while (walk.length < length) {
-      const next = neighbors(walk[walk.length - 1]).filter((n) => !walk.includes(n));
-      if (!next.length) break;
-      walk.push(next[Math.floor(Math.random() * next.length)]);
-    }
-    if (walk.length === length) return walk;
-  }
-  return null;
-}
-
-function placeWord(letters, word) {
-  // Try to lay `word` on empty-or-matching cells, adjacent step by step.
-  for (let attempt = 0; attempt < 300; attempt++) {
-    const start = Math.floor(Math.random() * 16);
-    if (letters[start] && letters[start] !== word[0]) continue;
-    const walk = [start];
-    let ok = true;
-    for (let k = 1; k < word.length; k++) {
-      const cands = neighbors(walk[walk.length - 1])
-        .filter((n) => !walk.includes(n) && (!letters[n] || letters[n] === word[k]));
-      if (!cands.length) { ok = false; break; }
-      walk.push(cands[Math.floor(Math.random() * cands.length)]);
-    }
-    if (!ok) continue;
-    walk.forEach((cell, k) => { letters[cell] = word[k]; });
-    return walk;
-  }
-  return null;
-}
-
-function newGrid() {
-  const letters = new Array(16).fill(null);
-  seedWord = SEED_WORDS[Math.floor(Math.random() * SEED_WORDS.length)];
-  seedCells = placeWord(letters, seedWord) || randomWalk(seedWord.length);
-  if (seedCells) seedCells.forEach((cell, k) => { letters[cell] = seedWord[k]; });
-  // Two bonus words, so every grid has several finds even before the seed.
-  for (const w of [...BONUS_WORDS].sort(() => Math.random() - 0.5).slice(0, 3)) {
-    if (WORDS.has(w)) placeWord(letters, w);
-  }
-  for (let i = 0; i < 16; i++) {
-    if (!letters[i]) letters[i] = LETTER_BAG[Math.floor(Math.random() * LETTER_BAG.length)];
-  }
-  grid = letters;
-  const nonSeed = [...Array(16).keys()].filter((i) => !seedCells.includes(i));
-  goldenCell = seedCells[Math.floor(Math.random() * seedCells.length)];
-  thornCell = nonSeed[Math.floor(Math.random() * nonSeed.length)];
-}
-
-function renderGrid() {
-  gridEl.innerHTML = "";
-  grid.forEach((letter, i) => {
-    const b = document.createElement("button");
-    b.className = "tile";
-    b.type = "button";
-    b.textContent = letter;
-    b.setAttribute("aria-label", `letter ${letter}`);
-    if (i === goldenCell) { b.classList.add("golden"); b.title = "Golden tile — doubles the word"; }
-    if (i === thornCell) { b.classList.add("thorn"); b.title = "Thorn tile — ends your word"; }
-    b.addEventListener("click", () => onTile(i));
-    gridEl.appendChild(b);
-  });
-}
-
-function renderPath() {
-  [...gridEl.children].forEach((b, i) => {
-    b.classList.toggle("selected", path.includes(i));
-    b.classList.toggle("last", path[path.length - 1] === i);
-  });
-  wordEl.textContent = path.map((i) => grid[i]).join("") || "—";
-  wordEl.classList.toggle("empty", !path.length);
-}
-
-function say(msg, kind = "") {
-  feedbackEl.textContent = msg;
-  feedbackEl.className = "feedback " + kind;
+function showPath() {
+  renderPath(gridEl, grid, path, wordEl);
 }
 
 function onTile(i) {
   if (!playing) return;
-  if (i === thornCell && !path.includes(i)) {
-    say("🌵 Thorn! That tile ends your word — submit first, or trace around it.", "bad");
-    beep(140, 0.15);
+  if (i === thornCell) {
+    if (path.length) {
+      // Thorn ends your trace — and costs you the word you were tracing.
+      const lost = path.map((c) => grid[c]).join("");
+      path = []; showPath();
+      score = Math.max(0, score - 5);
+      scoreEl.textContent = score;
+      say(feedbackEl, `🌵 Thorn! “${lost}” is lost (−5 points). Trace around the thorn next time.`, "bad");
+      thud();
+    } else {
+      say(feedbackEl, "🌵 That's a thorn tile — touching it mid-word loses your traced word (−5).", "bad");
+      thud();
+    }
     return;
   }
-  if (path.length && path[path.length - 1] === i) { path.pop(); renderPath(); return; }
+  if (path.length && path[path.length - 1] === i) { path.pop(); showPath(); return; }
   if (path.includes(i)) return;
   if (path.length && !neighbors(path[path.length - 1]).includes(i)) {
-    say("Letters must touch — pick a neighbour (including diagonals).", "bad");
+    say(feedbackEl, "Letters must touch — pick a neighbour (including diagonals).", "bad");
     return;
   }
   path.push(i);
-  beep(520 + path.length * 40, 0.05);
-  renderPath();
+  tickBeep(path.length);
+  showPath();
 }
 
-function plantFlower(word) {
-  const f = document.createElement("span");
-  f.className = "flower";
-  f.textContent = FLOWERS[Math.floor(Math.random() * FLOWERS.length)];
-  f.style.fontSize = `${1.2 + Math.min(word.length, 8) * 0.28}rem`;
-  f.style.color = FLOWER_COLORS[Math.floor(Math.random() * FLOWER_COLORS.length)];
-  f.title = word;
-  gardenEl.appendChild(f);
+function recordFound(word, pts, isSeed, usedGolden) {
+  found.add(word);
+  foundList.push({ word, pts, isSeed, usedGolden });
+  const li = document.createElement("li");
+  li.textContent = `${word}  +${pts}${isSeed ? "  🌱 SEED WORD!" : ""}${usedGolden ? "  ✦ golden ×2" : ""}`;
+  foundEl.prepend(li);
+  plantFlower(gardenEl, word);
 }
 
 function submitWord() {
   if (!playing) return;
   const word = path.map((i) => grid[i]).join("");
   const usedGolden = path.includes(goldenCell);
-  path = []; renderPath();
-  if (word.length < 3) { say("Too short — words need at least 3 letters.", "bad"); return; }
-  if (found.has(word)) { say(`“${word}” already bloomed. Find a new one!`, "bad"); return; }
-  if (!WORDS.has(word)) { say(`“${word}” is not in the garden dictionary.`, "bad"); beep(160, 0.15); return; }
-  found.add(word);
-  const base = { 3: 10, 4: 20, 5: 35, 6: 55, 7: 80, 8: 110 }[word.length] || 130;
-  let pts = base * (usedGolden ? 2 : 1);
+  path = []; showPath();
+  if (word.length < 3) { say(feedbackEl, "Too short — words need at least 3 letters.", "bad"); return; }
+  if (found.has(word)) { say(feedbackEl, `“${word}” already bloomed. Find a new one!`, "bad"); return; }
+  if (!WORDS.has(word)) { say(feedbackEl, `“${word}” is not in the garden dictionary.`, "bad"); beep(160, 0.15); return; }
   const isSeed = word === seedWord;
-  if (isSeed) pts += 50;
+  const pts = scoreWord(word, usedGolden, isSeed);
   score += pts;
   if (word.length > bestWord.length) bestWord = word;
   scoreEl.textContent = score;
-  const li = document.createElement("li");
-  li.textContent = `${word}  +${pts}${isSeed ? "  🌱 SEED WORD!" : ""}${usedGolden ? "  ✦ golden ×2" : ""}`;
-  foundEl.prepend(li);
-  plantFlower(word);
-  beep(660, 0.1); setTimeout(() => beep(880, 0.12), 90);
-  say(isSeed
+  recordFound(word, pts, isSeed, usedGolden);
+  bloomChime();
+  say(feedbackEl, isSeed
     ? `🌱 SEED WORD! “${word}” — the whole garden blooms! +${pts} points.`
     : `“${word}” bloomed! +${pts} points.`, "good");
   if (isSeed) document.body.classList.add("seed-found");
@@ -194,28 +119,20 @@ function submitWord() {
 
 function hint() {
   if (!playing) return;
-  if (hintsUsed >= 2) { say("No hints left — two per game.", "bad"); return; }
+  if (hintsUsed >= 2) { say(feedbackEl, "No hints left — two per game.", "bad"); return; }
   if (seedRevealed >= seedWord.length) return;
   hintsUsed++; seedRevealed++;
   score = Math.max(0, score - 10);
   scoreEl.textContent = score;
   seedHintEl.textContent = "Seed word: " + seedWord.slice(0, seedRevealed) + "_ ".repeat(seedWord.length - seedRevealed).trim();
-  say(`Hint: the seed word starts ${seedWord.slice(0, seedRevealed)}… (−10 points)`, "");
-}
-
-function tick() {
-  timeLeft--;
-  timerEl.textContent = `0:${String(Math.max(timeLeft, 0)).padStart(2, "0")}`;
-  timerFill.style.width = `${(timeLeft / GAME_SECONDS) * 100}%`;
-  timerFill.classList.toggle("low", timeLeft <= 10);
-  if (timeLeft <= 0) endGame();
+  say(feedbackEl, `Hint: the seed word starts ${seedWord.slice(0, seedRevealed)}… (−10 points)`, "");
 }
 
 function startGame() {
-  clearInterval(timerId);
-  newGrid(); renderGrid();
-  found = new Set(); score = 0; bestWord = "";
-  timeLeft = GAME_SECONDS; hintsUsed = 0; seedRevealed = 0;
+  timer.stop();
+  drawGrid();
+  found = new Set(); foundList = []; score = 0; bestWord = "";
+  hintsUsed = 0; seedRevealed = 0;
   path = []; playing = true;
   scoreEl.textContent = "0";
   timerEl.textContent = "1:30";
@@ -224,54 +141,88 @@ function startGame() {
   seedHintEl.textContent = "Seed word: " + "_ ".repeat(seedWord.length).trim() + `  (${seedWord.length} letters, hidden in the grid)`;
   document.body.classList.remove("seed-found");
   overlayEl.classList.add("hidden");
-  say("Trace touching letters to spell a word, then Submit. Find the hidden seed word!");
-  renderPath();
-  timerId = setInterval(tick, 1000);
+  startOverlayEl.classList.add("hidden");
+  say(feedbackEl, "Trace touching letters to spell a word, then Submit. Find the hidden seed word!");
+  showPath();
+  timer.start();
 }
 
 function endGame() {
-  clearInterval(timerId);
+  timer.stop();
   playing = false;
-  overlayTitle.textContent = seedWord && found.has(seedWord) ? "🌻 Garden in full bloom!" : "⏰ Time's up!";
-  overlayText.textContent = found.has(seedWord)
+  const seedFound = found.has(seedWord);
+  overlayTitle.textContent = seedFound ? "🌻 Garden in full bloom!" : "⏰ Time's up!";
+  overlayText.textContent = seedFound
     ? `You found the seed word “${seedWord}”. ${found.size} word${found.size === 1 ? "" : "s"} bloomed.`
     : `The hidden seed word was “${seedWord}”. ${found.size} word${found.size === 1 ? "" : "s"} bloomed.`;
   finalScoreEl.textContent = `${score} points`;
+  rankEl.textContent = `Rank: ${rankFor(score)}${bestWord ? ` · longest word: “${bestWord}”` : ""}`;
+  breakdownEl.innerHTML = "";
+  for (const entry of foundList) {
+    const li = document.createElement("li");
+    li.textContent = `${entry.word}  +${entry.pts}${entry.isSeed ? "  🌱 SEED" : ""}${entry.usedGolden ? "  ✦ ×2" : ""}`;
+    breakdownEl.appendChild(li);
+  }
+  if (!foundList.length) {
+    const li = document.createElement("li");
+    li.textContent = "No words bloomed this round — try again!";
+    breakdownEl.appendChild(li);
+  }
+  let best = 0;
+  try {
+    best = Number(localStorage.getItem("wordbloom-best") || 0);
+    if (score > best) { best = score; localStorage.setItem("wordbloom-best", String(best)); }
+  } catch { /* private mode: best score just isn't kept */ }
+  bestEl.textContent = `Best score: ${best} points`;
   overlayEl.classList.remove("hidden");
-  say(`Game over — ${score} points, best word “${bestWord || "—"}”. Play again?`, "");
+  say(feedbackEl, `Game over — ${score} points, best word “${bestWord || "—"}”. Play again?`, "");
 }
 
 $("submit").addEventListener("click", submitWord);
-$("clear").addEventListener("click", () => { path = []; renderPath(); say("Cleared — trace a new word."); });
+$("clear").addEventListener("click", () => { path = []; showPath(); say(feedbackEl, "Cleared — trace a new word."); });
 $("hint").addEventListener("click", hint);
 $("new-game").addEventListener("click", startGame);
 $("play-again").addEventListener("click", startGame);
+$("start-button").addEventListener("click", startGame);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter") submitWord();
-  else if (e.key === "Escape") { path = []; renderPath(); }
+  else if (e.key === "Escape") { path = []; showPath(); }
   else if (e.key.toLowerCase() === "h") hint();
 });
 
-// Demo states for screenshots: ?demo=play / ?demo=end render a real
-// game state from the live grid, using real words from the dictionary.
-const demo = new URLSearchParams(location.search).get("demo");
-startGame();
+// The board is drawn behind the start overlay, so the menu screenshot
+// shows the game itself. The 90-second timer only starts on Start.
+drawGrid();
+showPath();
+
+// Demo states for screenshots: ?demo=play / ?demo=end (or ?shot=play /
+// ?shot=end) render a real game state from the live grid, using real
+// words from the dictionary. ?shot=start is the default menu state.
+const params = new URLSearchParams(location.search);
+const demo = params.get("demo") || params.get("shot");
 if (demo === "play" || demo === "end") {
-  clearInterval(timerId); playing = demo === "play";
-  // A real played state: the seed word (a legal word on this grid)
-  // plus a 3-letter prefix word, both planted in the garden.
-  const demoWords = [seedWord, seedWord.slice(0, 3)].filter((w) => WORDS.has(w) && w.length >= 3);
-  demoWords.forEach((w) => {
-    found.add(w); score += w.length * 10;
-    const li = document.createElement("li"); li.textContent = `${w}  +${w.length * 10}`; foundEl.prepend(li);
-    plantFlower(w);
+  startGame();
+  const state = buildDemoState(seedWord, seedCells, WORDS, grid, thornCell);
+  timer.freezeAt(state.playTimeLeft);
+  playing = demo === "play";
+  const toAdd = demo === "end" ? [seedWord, ...state.foundWords] : state.foundWords;
+  toAdd.forEach((w) => {
+    found.add(w);
+    const pts = scoreWord(w, false, w === seedWord);
+    score += pts;
+    foundList.push({ word: w, pts, isSeed: w === seedWord, usedGolden: false });
+    const li = document.createElement("li");
+    li.textContent = `${w}  +${pts}${w === seedWord ? "  🌱 SEED WORD!" : ""}`;
+    foundEl.prepend(li);
+    plantFlower(gardenEl, w);
   });
+  if (demo === "end" && found.has(seedWord)) document.body.classList.add("seed-found");
+  scoreEl.textContent = score;
   if (demo === "play") {
-    timeLeft = 42; timerEl.textContent = "0:42"; timerFill.style.width = "47%";
-    path = seedCells.slice(0, 3); renderPath();
-    say(`“${demoWords[0] || seedWord}” bloomed! Keep going — the seed word is still hidden.`, "good");
+    path = state.playPath; showPath();
+    const shown = state.foundWords[0] || "—";
+    say(feedbackEl, `“${shown}” bloomed! Keep going — the seed word is still hidden.`, "good");
   } else {
     endGame();
   }
-  scoreEl.textContent = score;
 }
